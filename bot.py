@@ -289,20 +289,75 @@ user_clones = load_user_clones()
 # Har bir ovoz uchun alohida voice_settings. Belgilanmagan ovozlar (klon,
 # boshqa EXTRA_VOICES) uchun DEFAULT_VOICE_SETTINGS ishlatiladi.
 #
-# OFFICIAL_UZBEK_VOICE_ID (rasmiy o'zbek ovozi) uchun: rasmiy
-# xabar/yangilik o'qishga mos ohang — stability yuqori (barqaror, bir xil
-# ohang, "yangilik o'qiyotgandek"), style=0 (haddan tashqari bezaklarsiz),
-# speed biroz oshirilgan (asl tezlikdan ~10% tezroq).
+# OFFICIAL_UZBEK_VOICE_ID (rasmiy o'zbek ovozi) uchun: rasmiy xabar/yangilik
+# o'qishga mos ohang — stability yuqori (barqaror, bir xil ohang,
+# "yangilik o'qiyotgandek").
+#
+# ESLATMA: "eleven_v4" modeli "speed" va "style" sozlamalarini UMUMAN
+# qo'llab-quvvatlamaydi (ElevenLabs'ning rasmiy hujjatiga ko'ra — shu
+# sababli avval qo'shilgan "speed" sozlamasi hech qanday ta'sir qilmagan).
+# Shuning uchun tezlikni audio darajasida — ffmpeg orqali (pastda,
+# AUDIO_SPEED_OVERRIDES) — o'zgartiramiz.
 VOICE_SETTINGS_OVERRIDES: dict[str, dict] = {
     OFFICIAL_UZBEK_VOICE_ID: {
         "stability": 0.75,
         "similarity_boost": 0.75,
-        "style": 0.0,
         "use_speaker_boost": True,
-        "speed": 1.1,
     },
 }
 DEFAULT_VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
+
+# Ayrim ovozlar uchun, ElevenLabs API tezlik sozlamasini qo'llamagandan
+# keyin, tayyor audioni ffmpeg "atempo" filtri bilan tezlashtiramiz (bu
+# usul balandlikni/pitch'ni buzmasdan faqat tezlikni o'zgartiradi).
+# 1.12 = asl tezlikdan ~12% tezroq. Kerak bo'lsa shu raqamni o'zgartirish
+# kifoya (masalan 1.08 — kamroq, 1.2 — ko'proq tezlashtirish uchun).
+AUDIO_SPEED_OVERRIDES: dict[str, float] = {
+    OFFICIAL_UZBEK_VOICE_ID: 1.12,
+}
+
+
+def _speed_up_audio_sync(audio_bytes: bytes, speed: float) -> bytes:
+    """ffmpeg "atempo" filtri yordamida MP3 audioning tezligini o'zgartiradi
+    (balandlik/pitch o'zgarmaydi). Xato bo'lsa, asl audio qaytariladi —
+    tezlik sozlamasi muvaffaqiyatsiz bo'lgani uchun butun jarayon
+    to'xtab qolmasligi kerak."""
+    if not speed or speed == 1.0:
+        return audio_bytes
+    src_path = out_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as src_f:
+            src_f.write(audio_bytes)
+            src_path = src_f.name
+        out_path = src_path[:-4] + "_fast.mp3"
+        result = subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-i", src_path,
+                "-filter:a", f"atempo={speed}",
+                out_path,
+            ],
+            capture_output=True,
+            timeout=60,
+        )
+        if result.returncode != 0:
+            log.warning(
+                "ffmpeg (tezlikni o'zgartirish) xato, asl audio qaytarildi: "
+                f"{result.stderr.decode('utf-8', errors='ignore')[-300:]}"
+            )
+            return audio_bytes
+        with open(out_path, "rb") as f:
+            return f.read()
+    except Exception as e:
+        log.warning(f"Audio tezligini o'zgartirishda xato, asl audio qaytarildi: {e}")
+        return audio_bytes
+    finally:
+        for p in (src_path, out_path):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
 
 def _generate_speech_sync(text: str, voice_id: str) -> bytes:
@@ -326,7 +381,11 @@ def _generate_speech_sync(text: str, voice_id: str) -> bytes:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read()
+        audio_bytes = resp.read()
+    speed = AUDIO_SPEED_OVERRIDES.get(voice_id)
+    if speed:
+        audio_bytes = _speed_up_audio_sync(audio_bytes, speed)
+    return audio_bytes
 
 
 def _clone_voice_sync(name: str, audio_bytes: bytes, filename: str) -> str:
