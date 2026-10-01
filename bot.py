@@ -60,6 +60,14 @@ Text-to-Speech (ovoz generatsiyasi) uchun ishlatiladi. Whisper modeli hajmini
 WHISPER_MODEL_SIZE o'zgaruvchisi orqali sozlash mumkin (standart: "base";
 kichikroq/tezroq uchun "tiny", sifatliroq uchun "small" — Railway serveri
 resurslariga qarab tanlang).
+
+ESLATMA 5: Text-to-Speech uchun "eleven_v4" modeli ishlatiladi — bu model
+(2026-yil sentabrda chiqqan) o'zbek tilini RASMAN qo'llab-quvvatlaydi (avval
+ishlatilgan "eleven_v3" buni rasman qo'llab-quvvatlamas edi, shunchaki umumiy
+multilingual qobiliyat bilan ishlardi). Standart ovoz ElevenLabs Voice
+Library'dagi rasmiy o'zbekcha ovozlardan biriga ("dKR05AksniXpvWayWWFM")
+o'rnatilgan — EXTRA_VOICES orqali uni o'zgartirish yoki qo'shimcha ovoz
+sifatida qoldirish mumkin.
 """
 import asyncio
 import base64
@@ -120,6 +128,11 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 ELEVENLABS_API_KEY = os.environ["ELEVENLABS_API_KEY"]
 ELEVENLABS_VOICE_ID = os.environ["ELEVENLABS_VOICE_ID"]
 
+# ElevenLabs Text-to-Speech so'rovlarida ishlatiladigan model. "eleven_v4"
+# (2026-yil sentabrda chiqqan) o'zbek tilini rasman qo'llab-quvvatlaydi —
+# avval ishlatilgan "eleven_v3" buni rasman qo'llab-quvvatlamas edi.
+ELEVENLABS_TTS_MODEL = "eleven_v4"
+
 # ESLATMA: YouTube ba'zan server (datacenter) IP-manzillaridan kelgan so'rovlarni
 # "bot" deb hisoblab, "Sign in to confirm you're not a bot" xatosi bilan bloklaydi.
 # Buni chetlab o'tish uchun brauzerdan eksport qilingan cookies.txt faylini Railway
@@ -164,7 +177,7 @@ YOUTUBE_COOKIES_FILE: str | None = _load_youtube_cookies()
 CHANNEL_USERNAME = "@Namanganliklar_uz"
 CHANNEL_URL = "https://t.me/Namanganliklar_uz"
 
-# Eleven v3 modelining bitta so'rovdagi belgi chegarasi ~3000. Xavfsizlik
+# Eleven v4 modelining bitta so'rovdagi belgi chegarasi ~3000. Xavfsizlik
 # uchun biroz kamroq chegara qo'yamiz, aks holda API xato qaytaradi.
 MAX_CHARS = 2800
 
@@ -191,9 +204,16 @@ USER_CLONES_FILE = "user_clones.json"
 # EXTRA_VOICES o'rnatiladi. Format: "Ism1:voice_id1|Ism2:voice_id2|..."
 # (har bir juftlik "|" bilan, ism va voice_id ":" bilan ajratiladi). voice_id
 # ElevenLabs Voice Library'dagi ovozning ID'si. O'rnatilmasa yoki format
-# noto'g'ri bo'lsa, bot yiqilmaydi — shunchaki qo'shimcha ovozlar ro'yxati
-# bo'sh bo'ladi (standart ovoz va ovoz klonlash odatdagidek ishlayveradi).
-EXTRA_VOICES_RAW = os.environ.get("EXTRA_VOICES", "").strip()
+# noto'g'ri bo'lsa, bot yiqilmaydi — standart ravishda rasmiy o'zbek ovozi
+# (DEFAULT_EXTRA_VOICES) ishlatiladi.
+#
+# ESLATMA: ElevenLabs Voice Library'ga endi rasmiy o'zbek ovozi qo'shilgan
+# (voice_id "dKR05AksniXpvWayWWFM") — buni /ovoz menyusida tanlab ko'rish
+# mumkin bo'lishi uchun standart ro'yxatga kiritib qo'ydik. Agar buni ASOSIY
+# (standart) ovoz qilmoqchi bo'lsangiz, Railway'da ELEVENLABS_VOICE_ID
+# o'zgaruvchisini ham shu ID'ga o'zgartiring.
+DEFAULT_EXTRA_VOICES = "🇺🇿 Rasmiy o'zbek ovozi:dKR05AksniXpvWayWWFM"
+EXTRA_VOICES_RAW = os.environ.get("EXTRA_VOICES", "").strip() or DEFAULT_EXTRA_VOICES
 
 
 def _load_extra_voices() -> list[tuple[str, str]]:
@@ -272,7 +292,7 @@ def _generate_speech_sync(text: str, voice_id: str) -> bytes:
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
     payload = {
         "text": text,
-        "model_id": "eleven_v3",
+        "model_id": ELEVENLABS_TTS_MODEL,
         "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
     }
     req = urllib.request.Request(
@@ -1108,6 +1128,7 @@ async def main():
         BotCommand(command="start", description="Botni ishga tushirish / yordam"),
         BotCommand(command="menu", description="Rejimni tanlash (Text/Video)"),
         BotCommand(command="clone", description="O'z ovozingizni klonlash"),
+        BotCommand(command="ovoz", description="Ovoz tanlash"),
         BotCommand(command="default", description="Standart ovozga qaytish"),
     ])
 
