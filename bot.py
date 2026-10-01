@@ -207,12 +207,12 @@ USER_CLONES_FILE = "user_clones.json"
 # noto'g'ri bo'lsa, bot yiqilmaydi — standart ravishda rasmiy o'zbek ovozi
 # (DEFAULT_EXTRA_VOICES) ishlatiladi.
 #
-# ESLATMA: ElevenLabs Voice Library'ga endi rasmiy o'zbek ovozi qo'shilgan
-# (voice_id "dKR05AksniXpvWayWWFM") — buni /ovoz menyusida tanlab ko'rish
-# mumkin bo'lishi uchun standart ro'yxatga kiritib qo'ydik. Agar buni ASOSIY
-# (standart) ovoz qilmoqchi bo'lsangiz, Railway'da ELEVENLABS_VOICE_ID
-# o'zgaruvchisini ham shu ID'ga o'zgartiring.
-DEFAULT_EXTRA_VOICES = "🇺🇿 Rasmiy o'zbek ovozi:dKR05AksniXpvWayWWFM"
+# ESLATMA: ElevenLabs Voice Library'ga endi rasmiy o'zbek ovozi qo'shilgan.
+# Buni /ovoz menyusida tanlab ko'rish mumkin bo'lishi uchun standart
+# ro'yxatga kiritib qo'ydik. Bu ovoz uchun alohida ovoz sozlamalari pastda
+# (VOICE_SETTINGS_OVERRIDES) belgilangan — qarang.
+OFFICIAL_UZBEK_VOICE_ID = "dKR05AksniXpvWayWWFM"
+DEFAULT_EXTRA_VOICES = f"🇺🇿 Rasmiy o'zbek ovozi:{OFFICIAL_UZBEK_VOICE_ID}"
 EXTRA_VOICES_RAW = os.environ.get("EXTRA_VOICES", "").strip() or DEFAULT_EXTRA_VOICES
 
 
@@ -286,14 +286,34 @@ user_voices = load_user_voices()
 user_clones = load_user_clones()
 
 
+# Har bir ovoz uchun alohida voice_settings. Belgilanmagan ovozlar (klon,
+# boshqa EXTRA_VOICES) uchun DEFAULT_VOICE_SETTINGS ishlatiladi.
+#
+# OFFICIAL_UZBEK_VOICE_ID (rasmiy o'zbek ovozi) uchun: rasmiy
+# xabar/yangilik o'qishga mos ohang — stability yuqori (barqaror, bir xil
+# ohang, "yangilik o'qiyotgandek"), style=0 (haddan tashqari bezaklarsiz),
+# speed biroz oshirilgan (asl tezlikdan ~10% tezroq).
+VOICE_SETTINGS_OVERRIDES: dict[str, dict] = {
+    OFFICIAL_UZBEK_VOICE_ID: {
+        "stability": 0.75,
+        "similarity_boost": 0.75,
+        "style": 0.0,
+        "use_speaker_boost": True,
+        "speed": 1.1,
+    },
+}
+DEFAULT_VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
+
+
 def _generate_speech_sync(text: str, voice_id: str) -> bytes:
     """ElevenLabs API'ga so'rov yuborib, audio baytlarini qaytaradi
     (bloklaydigan/sinxron — alohida threadda ishga tushiriladi)."""
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+    voice_settings = VOICE_SETTINGS_OVERRIDES.get(voice_id, DEFAULT_VOICE_SETTINGS)
     payload = {
         "text": text,
         "model_id": ELEVENLABS_TTS_MODEL,
-        "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
+        "voice_settings": voice_settings,
     }
     req = urllib.request.Request(
         url,
